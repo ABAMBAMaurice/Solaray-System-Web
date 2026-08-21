@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bac a sable gravitationnel</title>
+    <meta name="description" content="Simulation newtonienne N corps dans le navigateur : moteur physique reel (Verlet symplectique), camera 3D orbitale, 5 systemes predefinis, bac a sable interactif.">
+    <link rel="stylesheet" href="css/landing.css">
+    <link rel="icon" type="image/png" href="images/sandbox.png">
+</head>
+<body>
+    <canvas id="starfield"></canvas>
+
+    <div class="page">
+        <div class="wrap">
+            <div class="nav">
+                <img class="nav-logo" src="images/sandbox.png" alt="">
+                <span class="nav-name">Bac a sable gravitationnel</span>
+            </div>
+        </div>
+
+        <div class="wrap hero">
+            <div>
+                <div class="hero-eyebrow">Simulation newtonienne - version web</div>
+                <h1>Un bac a sable gravitationnel dans votre navigateur</h1>
+                <p class="hero-lede">
+                    Portage web fidele de l'application Java "Solar System" : meme moteur
+                    physique N corps (integration de Verlet symplectique), meme camera 3D
+                    orbitale, memes 5 systemes predefinis. Aucune installation, aucun compte -
+                    ca tourne directement dans la page.
+                </p>
+                <div class="hero-actions">
+                    <a class="cta-button" href="simulation.html">
+                        Lancer la simulation <span class="arrow">→</span>
+                    </a>
+                    <a class="cta-secondary" href="#fonctionnalites">Voir ce que ca fait</a>
+                </div>
+                <p class="hero-caption">Fonctionne dans n'importe quel navigateur recent - rien a installer.</p>
+            </div>
+            <div class="hero-art">
+                <img src="images/sandbox_real.png" alt="Illustration : une etoile entouree de planetes en orbite au-dessus d'un puits de gravite" loading="eager">
+            </div>
+        </div>
+
+        <section id="fonctionnalites">
+            <div class="wrap">
+                <div class="section-heading">Fonctionnalites</div>
+                <h2 class="section-title">Une vraie simulation, pas une animation scriptee</h2>
+                <p class="section-lede">
+                    Chaque corps attire tous les autres a chaque pas de temps. Les orbites,
+                    les collisions et les fusions sont un resultat du calcul, jamais une
+                    trajectoire pre-dessinee.
+                </p>
+                <div class="feature-grid">
+                    <div class="feature-card">
+                        <div class="feature-index">01</div>
+                        <h3>Physique newtonienne reelle</h3>
+                        <p>F = G . m1 . m2 / r². Integree par un schema de Verlet symplectique, qui garde l'energie totale du systeme stable sur le long terme.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-index">02</div>
+                        <h3>Bac a sable interactif</h3>
+                        <p>Cree, deplace et lance des corps a la souris. Regle leur masse, leur taille, leur vitesse, la constante G, ou insere un trou noir parametrable.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-index">03</div>
+                        <h3>Camera 3D orbitale</h3>
+                        <p>Orbite, panoramique et zoom dessines a la main en Canvas 2D - du grain d'un asteroide au systeme solaire complet.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-index">04</div>
+                        <h3>Textures photo reelles</h3>
+                        <p>Le Soleil et les 8 planetes affichent leur vraie texture (photo), avec cycle jour/nuit sur les corps eclaires par le Soleil.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-index">05</div>
+                        <h3>Mesures et reglages fins</h3>
+                        <p>Distance entre deux corps, energie totale, quantite de mouvement, longueur des trainees, vitesse de rotation - tout est visible et ajustable.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-index">06</div>
+                        <h3>Aucune installation</h3>
+                        <p>Site 100% statique (HTML/CSS/JS), sans dependance ni etape de build. Ca tourne des l'ouverture de la page.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section>
+            <div class="wrap">
+                <div class="section-heading">Systemes predefinis</div>
+                <h2 class="section-title">Cinq scenarios prets a explorer</h2>
+                <p class="section-lede">
+                    Chacun illustre un phenomene different, du systeme a deux corps a la
+                    deviation de la lumiere.
+                </p>
+                <div class="preset-list">
+                    <div class="preset-item">
+                        <h3>Binaire circulaire</h3>
+                        <p>Deux corps en orbite autour de leur centre de masse commun.</p>
+                    </div>
+                    <div class="preset-item">
+                        <h3>Triangle de Lagrange</h3>
+                        <p>Trois masses egales en solution exacte et periodique, connue depuis 1772.</p>
+                    </div>
+                    <div class="preset-item">
+                        <h3>Systeme solaire (reel)</h3>
+                        <p>Le Soleil, ses 8 planetes, Pluton, leurs lunes et 180 asteroides - masses, distances et inclinaisons reelles.</p>
+                    </div>
+                    <div class="preset-item">
+                        <h3>Deviation de la lumiere</h3>
+                        <p>Un photon qui frole une masse dense et dont la trajectoire se courbe.</p>
+                    </div>
+                    <div class="preset-item">
+                        <h3>Nuage gravitationnel</h3>
+                        <p>400 corps qui s'attirent et fusionnent, sans astre central.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <div class="wrap final-cta">
+            <h2>Pret a experimenter ?</h2>
+            <p>Ouvre le bac a sable et lance ton premier systeme en quelques secondes.</p>
+            <a class="cta-button" href="simulation.html">
+                Lancer la simulation <span class="arrow">→</span>
+            </a>
+        </div>
+
+        <section id="credits">
+            <div class="wrap">
+                <div class="section-heading">A propos</div>
+                <h2 class="section-title">Un projet personnel</h2>
+                <div class="credits-block">
+                    <p class="section-lede">
+                        Concu et developpé par <strong>Arnaud Maurice BAMBA</strong> --
+                        portage web du bac a sable gravitationnel original ecrit en Java.
+                        Gratuit et accéssible à tous.
+                        Repos Java: <a href="https://github.com/ABAMBAMaurice/GravitationSim">Github</a>
+                        </br>
+                        Repos Web:<a href=""></a>
+                    </p>
+                    <p class="credits-note">
+                        Textures photo du systeme solaire :
+                        <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a>,
+                        sous licence CC BY 4.0.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <div class="wrap">
+            <footer>
+                <span>Simulation newtonienne - bac a sable gravitationnel</span>
+                <a href="simulation.html">Ouvrir la simulation</a>
+            </footer>
+        </div>
+    </div>
+
+    <script src="js/landingStars.js"></script>
+</body>
+</html>
