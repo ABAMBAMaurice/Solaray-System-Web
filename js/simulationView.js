@@ -30,6 +30,11 @@ class SimulationView {
     static SHADOW_CANDIDATE_DISTANCE_KM = 6_000_000;
     static GIZMO_RADIUS = 34;
     static GIZMO_MARGIN = 60;
+    // Keep in sync with the "@media (max-width: 900px)" block in style.css, which is
+    // where the floating mobile panel-toggle button (top-right, fixed, ~46px + margins)
+    // starts showing over the canvas — see _drawHud's reserveForToggle.
+    static MOBILE_PANEL_BREAKPOINT_PX = 900;
+    static MOBILE_TOGGLE_RESERVED_PX = 74;
     static STAR_COUNT = 180;
     static PHOTON_COLOR = [255, 255, 240];
     // Presets are tuned in real kilometres; this keeps them readable on load
@@ -83,11 +88,19 @@ class SimulationView {
         // via drag-spawn/preset-insert.
         this.showTrails = false;
         this.showAllNames = false;
+        // Normally false; loadSolarEclipsePreset sets it, since at that view's exact
+        // dead-center Sun/Moon alignment their name labels land on top of each other.
+        this.suppressBodyLabels = false;
         this.spawnAsPhoton = false;
         this.trailLength = 0;
         this.pixelsPerUnit = Units.DEFAULT_PIXELS_PER_KM;
         this.spawnCounter = 1;
         this.photonCounter = 1;
+        // A per-instance "lens" length, normally equal to the FOCAL_LENGTH constant --
+        // overridable per scenario (see loadSolarEclipsePreset) for a telephoto-style
+        // zoom without touching pixelsPerUnit, which would zoom every body's *position*
+        // too. Reset to the default in _afterPresetLoaded and recenterCamera.
+        this.focalLength = SimulationView.FOCAL_LENGTH;
 
         this.selectedBody = null;
         this.secondarySelectedBody = null;
@@ -118,6 +131,16 @@ class SimulationView {
         this.panStartScreen = null;
         this.panStartCameraCenter = null;
         this.panningCamera = false;
+
+        // Touch equivalents of the mouse-only gestures above: one finger mirrors the
+        // primary (left) button (select/drag/spawn/assign-velocity), two fingers orbit
+        // + pinch-zoom together (no right button on touch), three fingers pan (no Ctrl
+        // key on touch). See _bindTouchEvents. this._touchMode tracks which of those is
+        // currently active so touchmove knows how to interpret finger movement.
+        this._touchMode = 'none';
+        this._pinchStartDistance = 0;
+        this._pinchStartScale = 1;
+        this._isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
         // Two-step preset insertion: click a "Corps predefinis" button to arm
         // pendingSpawn, then click (rest) or drag (with velocity) in the view to
@@ -318,6 +341,63 @@ class SimulationView {
     }
 
     /**
+     * The real solar system, staged for a total solar eclipse as seen from Earth's
+     * surface. A real eclipse needs a new moon *and* the Moon near a lunar node at the
+     * same time -- rare enough that letting the simulation run to one isn't practical --
+     * so this poses the alignment directly: the Moon is placed on the Sun-Earth line at
+     * its current orbital radius, and the camera at the point on Earth's surface facing
+     * the Sun, looking straight along that line.
+     *
+     * The Sun and Moon's real angular sizes as seen from Earth are both only ~0.5deg --
+     * accurate, but far too small to read as a dramatic close-up at this app's normal
+     * field of view (a few pixels). Real eclipse photos are telephoto shots for exactly
+     * that reason, so this bumps focalLength (only here, reset by every other preset and
+     * by recenterCamera) rather than pixelsPerUnit, which would zoom every body's
+     * *position* too and pull the rest of the system out of proportion.
+     */
+    loadSolarEclipsePreset() {
+        this.loadStarSystemPreset();
+        this.currentPresetLoader = () => this.loadSolarEclipsePreset();
+
+        const sun = this.simulation.getBodies().find((b) => b.name === 'Soleil');
+        const earth = this.simulation.getBodies().find((b) => b.name === 'Terre');
+        const moon = this.simulation.getBodies().find((b) => b.name === 'Lune');
+        if (sun == null || earth == null || moon == null) {
+            return;
+        }
+
+        const earthMoonDistance = moon.position.subtract(earth.position).magnitude();
+        // Points from the Sun through Earth (and, once placed, through the Moon too) --
+        // "away from the Sun" as seen from that line.
+        const awayFromSun = earth.position.subtract(sun.position).normalize();
+        moon.position = earth.position.subtract(awayFromSun.scale(earthMoonDistance));
+
+        // A small margin outside Earth's radius so the camera sits just above the
+        // surface, sun-facing side, rather than exactly at Earth's center.
+        const margin = earth.radius * 1.05;
+        const cameraToMoonDistance = earthMoonDistance - margin;
+        this.pixelsPerUnit = SimulationView.CAMERA_DISTANCE / cameraToMoonDistance;
+        this.cameraCenter = moon.position;
+        this.cameraAzimuth = Math.atan2(awayFromSun.x, awayFromSun.z);
+        this.cameraElevation = Math.max(-SimulationView.MAX_ELEVATION, Math.min(SimulationView.MAX_ELEVATION, Math.asin(awayFromSun.y)));
+        this.followedBody = null;
+
+        // Telephoto zoom: solves for the focalLength that renders the Moon (sitting
+        // exactly at the camera's focus point, cameraToMoonDistance away) at roughly
+        // this apparent radius. The Sun, genuinely ~150M km away regardless of this
+        // eclipse staging, comes out at very nearly the same apparent size at that same
+        // focalLength -- the real coincidence that makes total eclipses possible.
+        const targetMoonApparentRadiusPx = 220;
+        this.focalLength = targetMoonApparentRadiusPx * cameraToMoonDistance / moon.radius;
+
+        // The Sun and Moon land dead-center on top of each other at this exact
+        // alignment, which would otherwise draw their name labels on top of each other too.
+        this.suppressBodyLabels = true;
+
+        this.paused = true;
+    }
+
+    /**
      * A photon (massless, launched at exactly c) grazing a compact mass, bent
      * purely by ordinary Newtonian gravity.
      */
@@ -357,6 +437,8 @@ class SimulationView {
         this.cameraCenter = Vector3D.ZERO;
         this.cameraAzimuth = SimulationView.DEFAULT_AZIMUTH;
         this.cameraElevation = SimulationView.DEFAULT_ELEVATION;
+        this.focalLength = SimulationView.FOCAL_LENGTH;
+        this.suppressBodyLabels = false;
         this.followedBody = null;
         this._setSelectedBody(null);
         this.secondarySelectedBody = null;
@@ -384,6 +466,35 @@ class SimulationView {
         if (this.selectedBody != null) {
             this.simulation.removeBody(this.selectedBody);
             this._setSelectedBody(null);
+        }
+    }
+
+    /** Public wrapper around _deleteSelectedBody, for UI controls that have no Delete key (e.g. touch). */
+    deleteSelectedBody() {
+        this._deleteSelectedBody();
+    }
+
+    /** Releases any camera follow and resets to the default framing. Same as the 'C' key. */
+    recenterCamera() {
+        this.followedBody = null;
+        this.cameraCenter = Vector3D.ZERO;
+        this.cameraAzimuth = SimulationView.DEFAULT_AZIMUTH;
+        this.cameraElevation = SimulationView.DEFAULT_ELEVATION;
+        this.focalLength = SimulationView.FOCAL_LENGTH;
+        this.suppressBodyLabels = false;
+    }
+
+    /**
+     * Re-targets the orbit focus on the selected body without touching the current
+     * viewing angle, or releases the follow if that body is already being followed.
+     * Same as Shift+C.
+     */
+    toggleFollowSelected() {
+        if (this.followedBody != null && this.followedBody === this.selectedBody) {
+            this.followedBody = null;
+        } else if (this.selectedBody != null) {
+            this.followedBody = this.selectedBody;
+            this.cameraCenter = this.selectedBody.position;
         }
     }
 
@@ -496,21 +607,21 @@ class SimulationView {
         const camZ = relative.dot(this.camForward);
         const originX = this.width / 2.0;
         const originY = this.height / 2.0;
-        const screenX = originX + (camX / camZ) * SimulationView.FOCAL_LENGTH;
-        const screenY = originY - (camY / camZ) * SimulationView.FOCAL_LENGTH;
+        const screenX = originX + (camX / camZ) * this.focalLength;
+        const screenY = originY - (camY / camZ) * this.focalLength;
         return { screenX, screenY, depth: camZ };
     }
 
     _apparentRadius(body, proj) {
-        return Math.max(2, (body.radius * this.pixelsPerUnit / proj.depth) * SimulationView.FOCAL_LENGTH);
+        return Math.max(2, (body.radius * this.pixelsPerUnit / proj.depth) * this.focalLength);
     }
 
     /** Intersects the camera ray through screenPoint with the plane through planePointKm facing the camera. */
     _screenToWorldOnPlane(screenPoint, planePointKm) {
         const originX = this.width / 2.0;
         const originY = this.height / 2.0;
-        const ndcX = (screenPoint.x - originX) / SimulationView.FOCAL_LENGTH;
-        const ndcY = -(screenPoint.y - originY) / SimulationView.FOCAL_LENGTH;
+        const ndcX = (screenPoint.x - originX) / this.focalLength;
+        const ndcY = -(screenPoint.y - originY) / this.focalLength;
         const rayDir = this.camForward.add(this.camRight.scale(ndcX)).add(this.camUp.scale(ndcY)).normalize();
 
         const scenePlanePoint = planePointKm.scale(this.pixelsPerUnit);
@@ -694,7 +805,7 @@ class SimulationView {
         }
 
         const isPlanetOrMoonOrSun = body.kind === 'planet' || body.kind === 'moon' || body.kind === 'sun';
-        if (this.showAllNames || isPlanetOrMoonOrSun || body === this.selectedBody || body === this.secondarySelectedBody) {
+        if (!this.suppressBodyLabels && (this.showAllNames || isPlanetOrMoonOrSun || body === this.selectedBody || body === this.secondarySelectedBody)) {
             ctx.fillStyle = Palette.TEXT;
             ctx.font = '13px "Segoe UI", sans-serif';
             ctx.textBaseline = 'alphabetic';
@@ -882,7 +993,13 @@ class SimulationView {
                 const lonXComponent = nx * refX.x + ny * refX.y + nz * refX.z;
                 const lonZComponent = nx * refZ.x + ny * refZ.y + nz * refZ.z;
                 const lat = Math.asin(Math.max(-1, Math.min(1, poleComponent))) * 180 / Math.PI;
-                const worldLonDeg = Math.atan2(lonZComponent, lonXComponent) * 180 / Math.PI;
+                // Negated lonZComponent: an equirectangular texture reads west-to-east
+                // left-to-right (increasing u = increasing real-world longitude), but
+                // refX/refZ (see _spinBasis) form a basis where atan2(lonZ, lonX) sweeps the
+                // opposite way across the camera-facing hemisphere -- left unnegated, every
+                // textured body (continents, surface features) rendered as a left-right
+                // mirror image, which also flipped the apparent spin direction over time.
+                const worldLonDeg = Math.atan2(-lonZComponent, lonXComponent) * 180 / Math.PI;
                 const textureLonDeg = worldLonDeg - rotDeg;
                 const u = (((textureLonDeg + 180) % 360 + 360) % 360) / 360.0;
                 const v = (90 - lat) / 180.0;
@@ -1102,23 +1219,49 @@ class SimulationView {
             lines.push('Glisser pour definir la direction et la vitesse de ' + this.selectedBody.name);
         }
 
-        const hint = 'Clic: selectionner (suivi camera) | Glisser: deplacer/lancer | Shift-clic: 2e corps | '
-            + 'Clic droit: orbite | Ctrl+clic gauche: panoramique (relache le suivi) | C: recentrer | Shift+C: reprendre/relacher le suivi';
+        const hint = this._isTouchDevice
+            ? 'Toucher: selectionner (suivi camera) | Glisser: deplacer/lancer | 2 doigts: orbite + zoom | 3 doigts: panoramique'
+            : 'Clic: selectionner (suivi camera) | Glisser: deplacer/lancer | Shift-clic: 2e corps | '
+                + 'Clic droit: orbite | Ctrl+clic gauche: panoramique (relache le suivi) | C: recentrer | Shift+C: reprendre/relacher le suivi';
 
-        const padding = 12;
-        const lineHeight = 17;
-        const boxWidth = 520;
-        const boxHeight = padding * 2 + lineHeight * lines.length + 10 + lineHeight;
+        // Narrow (phone-width) canvases get a smaller font and a box clamped to the
+        // available width, with every line word-wrapped instead of running off-screen.
+        const isNarrow = this.width < 480;
+        const fontSize = isNarrow ? 11 : 13;
+        const lineHeight = isNarrow ? 15 : 17;
+        const hintFontSize = 11;
+        const hintLineHeight = 15;
+        const padding = isNarrow ? 10 : 12;
+        // Below the width where style.css's max-width media query shows the floating
+        // mobile panel-toggle button (top-right, fixed), reserve room so this box's own
+        // top-right corner doesn't run underneath it.
+        const reserveForToggle = this.width <= SimulationView.MOBILE_PANEL_BREAKPOINT_PX
+            ? SimulationView.MOBILE_TOGGLE_RESERVED_PX : 0;
+        const boxWidth = Math.max(200, Math.min(520, this.width - 28 - reserveForToggle));
+        // A few px of slack below the true content width so a line that measures right at
+        // the boundary still wraps instead of visually touching/crossing the box's edge.
+        const contentWidth = boxWidth - padding * 2 - 6;
+
+        ctx.font = `${fontSize}px "Segoe UI", sans-serif`;
+        const wrappedLines = [];
+        for (const line of lines) {
+            wrappedLines.push(...SimulationView._wrapText(ctx, line, contentWidth));
+        }
+
+        ctx.font = `${hintFontSize}px "Segoe UI", sans-serif`;
+        const hintLines = SimulationView._wrapText(ctx, hint, contentWidth);
+
+        const boxHeight = padding * 2 + lineHeight * wrappedLines.length + 10 + hintLineHeight * hintLines.length;
 
         ctx.fillStyle = ColorUtil.rgba([18, 20, 34], 215 / 255);
         drawRoundRect(ctx, 14, 14, boxWidth, boxHeight, 14);
         ctx.fill();
 
         ctx.fillStyle = Palette.TEXT;
-        ctx.font = '13px "Segoe UI", sans-serif';
+        ctx.font = `${fontSize}px "Segoe UI", sans-serif`;
         ctx.textAlign = 'left';
         let y = 14 + padding + lineHeight - 5;
-        for (const line of lines) {
+        for (const line of wrappedLines) {
             ctx.fillText(line, 14 + padding, y);
             y += lineHeight;
         }
@@ -1132,8 +1275,31 @@ class SimulationView {
         y += 6;
 
         ctx.fillStyle = Palette.TEXT_MUTED;
-        ctx.font = '11px "Segoe UI", sans-serif';
-        ctx.fillText(hint, 14 + padding, y + 8);
+        ctx.font = `${hintFontSize}px "Segoe UI", sans-serif`;
+        for (const hintLine of hintLines) {
+            ctx.fillText(hintLine, 14 + padding, y + 8);
+            y += hintLineHeight;
+        }
+    }
+
+    /** Greedy word-wrap of text into lines no wider than maxWidth, measured with ctx's current font. */
+    static _wrapText(ctx, text, maxWidth) {
+        const words = text.split(' ');
+        const lines = [];
+        let current = '';
+        for (const word of words) {
+            const candidate = current === '' ? word : current + ' ' + word;
+            if (current !== '' && ctx.measureText(candidate).width > maxWidth) {
+                lines.push(current);
+                current = word;
+            } else {
+                current = candidate;
+            }
+        }
+        if (current !== '') {
+            lines.push(current);
+        }
+        return lines;
     }
 
     /**
@@ -1209,6 +1375,222 @@ class SimulationView {
         return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     }
 
+    _touchPoint(touch) {
+        const rect = this.canvas.getBoundingClientRect();
+        return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
+    }
+
+    _touchCentroid(touches) {
+        let x = 0, y = 0;
+        for (let i = 0; i < touches.length; i++) {
+            const p = this._touchPoint(touches[i]);
+            x += p.x;
+            y += p.y;
+        }
+        return { x: x / touches.length, y: y / touches.length };
+    }
+
+    _touchDistance(touches) {
+        const a = this._touchPoint(touches[0]);
+        const b = this._touchPoint(touches[1]);
+        return Math.hypot(b.x - a.x, b.y - a.y);
+    }
+
+    // ---- Primary pointer gesture (mouse left button / one finger) ----
+    // Shared by mousedown/mousemove/mouseup and single-finger touch so both input
+    // types get identical select/drag/spawn/assign-velocity behavior.
+
+    _primaryPointerDown(p, shiftKey = false) {
+        if (this.assigningVelocity && this.selectedBody != null) {
+            // The drag can start anywhere — it's a pure direction+magnitude
+            // input (like a joystick), always anchored at the body's own
+            // position, not wherever the cursor happens to be.
+            this.dragStartWorld = this.selectedBody.position;
+            this.dragStartScreen = p;
+            this.dragCurrentScreen = p;
+            this.dragging = true;
+            this.pressedOnExistingBody = false;
+            return;
+        }
+        if (shiftKey) {
+            this.secondarySelectedBody = this._hitTestBody(p);
+            return;
+        }
+        const hit = this._hitTestBody(p);
+        this.pressedOnExistingBody = hit != null;
+        this._setSelectedBody(hit);
+        this.dragStartWorld = hit != null ? hit.position : this._screenToWorldOnPlane(p, this.cameraCenter);
+        this.dragStartScreen = p;
+        this.dragCurrentScreen = p;
+        this.dragging = true;
+    }
+
+    _primaryPointerMove(p) {
+        if (!this.dragging) {
+            return;
+        }
+        this.dragCurrentScreen = p;
+        if (this.pressedOnExistingBody && this.selectedBody != null) {
+            this.selectedBody.position = this._screenToWorldOnPlane(this.dragCurrentScreen, this.dragStartWorld);
+        }
+    }
+
+    _primaryPointerUp(p) {
+        if (this.assigningVelocity) {
+            this.assigningVelocity = false;
+            this.dragging = false;
+            if (this.selectedBody != null) {
+                const releaseWorld = this._screenToWorldOnPlane(p, this.dragStartWorld);
+                this.selectedBody.velocity = releaseWorld.subtract(this.dragStartWorld).scale(SimulationView.DRAG_VELOCITY_SCALE);
+                this.initialEnergy = this.simulation.totalEnergy();
+            }
+            return;
+        }
+        if (!this.dragging) {
+            return;
+        }
+        this.dragging = false;
+        if (this.pressedOnExistingBody) {
+            this.pressedOnExistingBody = false;
+            return;
+        }
+        const releaseScreen = p;
+        const dx0 = releaseScreen.x - this.dragStartScreen.x;
+        const dy0 = releaseScreen.y - this.dragStartScreen.y;
+        const isClick = Math.hypot(dx0, dy0) < 5;
+        if (this.pendingSpawn != null) {
+            // Preset bodies can be placed at rest (a plain click) as well as
+            // with an initial velocity (a drag) — the click case is the
+            // "insert without velocity, set direction/speed afterward" workflow.
+            const releaseWorld = this._screenToWorldOnPlane(releaseScreen, this.dragStartWorld);
+            const velocity = isClick ? Vector3D.ZERO
+                : releaseWorld.subtract(this.dragStartWorld).scale(SimulationView.DRAG_VELOCITY_SCALE);
+            const placed = this.pendingSpawn.create(this.dragStartWorld, velocity);
+            placed.showTrail = this.showTrails;
+            this.simulation.addBody(placed);
+            this.initialEnergy = this.simulation.totalEnergy();
+            this._setSelectedBody(placed);
+            this.pendingSpawn = null;
+            return;
+        }
+        if (isClick) {
+            return;
+        }
+        const releaseWorld = this._screenToWorldOnPlane(releaseScreen, this.dragStartWorld);
+        let body;
+        if (this.spawnAsPhoton) {
+            // A photon has no rest mass, so only the drag's direction
+            // matters — its speed is fixed at c, not scaled by how far you
+            // dragged.
+            const direction = releaseWorld.subtract(this.dragStartWorld).normalize();
+            const velocity = direction.scale(Units.SPEED_OF_LIGHT_KM_S);
+            body = new Body('Photon ' + this.photonCounter++, 0, this.spawnRadius, SimulationView.PHOTON_COLOR, this.dragStartWorld, velocity);
+        } else {
+            const velocity = releaseWorld.subtract(this.dragStartWorld).scale(SimulationView.DRAG_VELOCITY_SCALE);
+            body = new Body('Ajout ' + this.spawnCounter++, this.spawnMass, this.spawnRadius, SimulationView._randomColor(), this.dragStartWorld, velocity);
+            body.rotationPeriodSeconds = SimulationView.DEFAULT_SPAWN_ROTATION_PERIOD_SECONDS;
+            body.surfaceSeed = randomSeed();
+        }
+        body.showTrail = this.showTrails;
+        this.simulation.addBody(body);
+        this.initialEnergy = this.simulation.totalEnergy();
+    }
+
+    /** Abandons an in-progress single-finger drag without committing it (spawn/velocity-assign
+     * stay armed for a clean retry) — used when a second or third finger touches down mid-gesture. */
+    _cancelPrimaryDrag() {
+        this.dragging = false;
+        this.pressedOnExistingBody = false;
+    }
+
+    // ---- Touch gestures ----
+    // One finger: primary pointer (see above). Two fingers: orbit (from centroid
+    // movement) + pinch-zoom (from distance change) together, since there's no right
+    // mouse button on touch. Three fingers: pan, since there's no Ctrl key on touch.
+
+    _beginTouchGesture(touches) {
+        if (touches.length === 1) {
+            this._touchMode = 'primary';
+            this._primaryPointerDown(this._touchPoint(touches[0]));
+        } else if (touches.length === 2) {
+            this._touchMode = 'orbitZoom';
+            this.orbitStartScreen = this._touchCentroid(touches);
+            this.orbitStartAzimuth = this.cameraAzimuth;
+            this.orbitStartElevation = this.cameraElevation;
+            this._pinchStartDistance = this._touchDistance(touches);
+            this._pinchStartScale = this.pixelsPerUnit;
+        } else if (touches.length >= 3) {
+            this._touchMode = 'pan';
+            // A manual pan overrides any active follow — otherwise the next
+            // frame's auto-recenter would immediately fight the drag.
+            this.followedBody = null;
+            this.panStartScreen = this._touchCentroid(touches);
+            this.panStartCameraCenter = this.cameraCenter;
+        } else {
+            this._touchMode = 'none';
+        }
+    }
+
+    _endActiveTouchGesture() {
+        if (this._touchMode === 'primary') {
+            this._cancelPrimaryDrag();
+        }
+        this._touchMode = 'none';
+    }
+
+    _bindTouchEvents(canvas) {
+        canvas.addEventListener('touchstart', (e) => {
+            canvas.focus();
+            e.preventDefault();
+            this._endActiveTouchGesture();
+            this._beginTouchGesture(e.touches);
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            if (this._touchMode === 'primary' && e.touches.length === 1) {
+                this._primaryPointerMove(this._touchPoint(e.touches[0]));
+            } else if (this._touchMode === 'orbitZoom' && e.touches.length === 2) {
+                const centroid = this._touchCentroid(e.touches);
+                const dx = centroid.x - this.orbitStartScreen.x;
+                const dy = centroid.y - this.orbitStartScreen.y;
+                this.cameraAzimuth = this.orbitStartAzimuth + dx * 0.008;
+                const newElevation = this.orbitStartElevation - dy * 0.008;
+                this.cameraElevation = Math.max(-SimulationView.MAX_ELEVATION, Math.min(SimulationView.MAX_ELEVATION, newElevation));
+
+                const distance = this._touchDistance(e.touches);
+                if (this._pinchStartDistance > 1e-6) {
+                    const factor = distance / this._pinchStartDistance;
+                    this.pixelsPerUnit = Math.max(1e-20, Math.min(200.0, this._pinchStartScale * factor));
+                }
+            } else if (this._touchMode === 'pan' && e.touches.length >= 3) {
+                const centroid = this._touchCentroid(e.touches);
+                const dx = centroid.x - this.panStartScreen.x;
+                const dy = centroid.y - this.panStartScreen.y;
+                const sceneShiftRight = dx * SimulationView.CAMERA_DISTANCE / this.focalLength;
+                const sceneShiftUp = -dy * SimulationView.CAMERA_DISTANCE / this.focalLength;
+                const sceneShift = this.camRight.scale(sceneShiftRight).add(this.camUp.scale(sceneShiftUp));
+                this.cameraCenter = this.panStartCameraCenter.subtract(sceneShift.scale(1.0 / this.pixelsPerUnit));
+            }
+        }, { passive: false });
+
+        const onTouchEnd = (e) => {
+            e.preventDefault();
+            if (this._touchMode === 'primary') {
+                this._primaryPointerUp(this._touchPoint(e.changedTouches[0]));
+            }
+            this._touchMode = 'none';
+            // Fingers still down after this one lifted (e.g. 3 -> 2 -> 1) start a
+            // fresh gesture for whatever mode that remaining count now means.
+            this._beginTouchGesture(e.touches);
+        };
+        canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+        canvas.addEventListener('touchcancel', (e) => {
+            e.preventDefault();
+            this._endActiveTouchGesture();
+        }, { passive: false });
+    }
+
     _bindEvents() {
         const canvas = this.canvas;
         canvas.tabIndex = 0;
@@ -1247,28 +1629,7 @@ class SimulationView {
             if (e.button !== 0) {
                 return;
             }
-            if (this.assigningVelocity && this.selectedBody != null) {
-                // The drag can start anywhere — it's a pure direction+magnitude
-                // input (like a joystick), always anchored at the body's own
-                // position, not wherever the cursor happens to be.
-                this.dragStartWorld = this.selectedBody.position;
-                this.dragStartScreen = p;
-                this.dragCurrentScreen = p;
-                this.dragging = true;
-                this.pressedOnExistingBody = false;
-                return;
-            }
-            if (e.shiftKey) {
-                this.secondarySelectedBody = this._hitTestBody(p);
-                return;
-            }
-            const hit = this._hitTestBody(p);
-            this.pressedOnExistingBody = hit != null;
-            this._setSelectedBody(hit);
-            this.dragStartWorld = hit != null ? hit.position : this._screenToWorldOnPlane(p, this.cameraCenter);
-            this.dragStartScreen = p;
-            this.dragCurrentScreen = p;
-            this.dragging = true;
+            this._primaryPointerDown(p, e.shiftKey);
         });
 
         window.addEventListener('mouseup', (e) => {
@@ -1283,65 +1644,7 @@ class SimulationView {
                 this.panningCamera = false;
                 return;
             }
-            if (this.assigningVelocity) {
-                this.assigningVelocity = false;
-                this.dragging = false;
-                if (this.selectedBody != null) {
-                    const p = this._canvasPoint(e);
-                    const releaseWorld = this._screenToWorldOnPlane(p, this.dragStartWorld);
-                    this.selectedBody.velocity = releaseWorld.subtract(this.dragStartWorld).scale(SimulationView.DRAG_VELOCITY_SCALE);
-                    this.initialEnergy = this.simulation.totalEnergy();
-                }
-                return;
-            }
-            if (!this.dragging) {
-                return;
-            }
-            this.dragging = false;
-            if (this.pressedOnExistingBody) {
-                this.pressedOnExistingBody = false;
-                return;
-            }
-            const releaseScreen = this._canvasPoint(e);
-            const dx0 = releaseScreen.x - this.dragStartScreen.x;
-            const dy0 = releaseScreen.y - this.dragStartScreen.y;
-            const isClick = Math.hypot(dx0, dy0) < 5;
-            if (this.pendingSpawn != null) {
-                // Preset bodies can be placed at rest (a plain click) as well as
-                // with an initial velocity (a drag) — the click case is the
-                // "insert without velocity, set direction/speed afterward" workflow.
-                const releaseWorld = this._screenToWorldOnPlane(releaseScreen, this.dragStartWorld);
-                const velocity = isClick ? Vector3D.ZERO
-                    : releaseWorld.subtract(this.dragStartWorld).scale(SimulationView.DRAG_VELOCITY_SCALE);
-                const placed = this.pendingSpawn.create(this.dragStartWorld, velocity);
-                placed.showTrail = this.showTrails;
-                this.simulation.addBody(placed);
-                this.initialEnergy = this.simulation.totalEnergy();
-                this._setSelectedBody(placed);
-                this.pendingSpawn = null;
-                return;
-            }
-            if (isClick) {
-                return;
-            }
-            const releaseWorld = this._screenToWorldOnPlane(releaseScreen, this.dragStartWorld);
-            let body;
-            if (this.spawnAsPhoton) {
-                // A photon has no rest mass, so only the drag's direction
-                // matters — its speed is fixed at c, not scaled by how far you
-                // dragged.
-                const direction = releaseWorld.subtract(this.dragStartWorld).normalize();
-                const velocity = direction.scale(Units.SPEED_OF_LIGHT_KM_S);
-                body = new Body('Photon ' + this.photonCounter++, 0, this.spawnRadius, SimulationView.PHOTON_COLOR, this.dragStartWorld, velocity);
-            } else {
-                const velocity = releaseWorld.subtract(this.dragStartWorld).scale(SimulationView.DRAG_VELOCITY_SCALE);
-                body = new Body('Ajout ' + this.spawnCounter++, this.spawnMass, this.spawnRadius, SimulationView._randomColor(), this.dragStartWorld, velocity);
-                body.rotationPeriodSeconds = SimulationView.DEFAULT_SPAWN_ROTATION_PERIOD_SECONDS;
-                body.surfaceSeed = randomSeed();
-            }
-            body.showTrail = this.showTrails;
-            this.simulation.addBody(body);
-            this.initialEnergy = this.simulation.totalEnergy();
+            this._primaryPointerUp(this._canvasPoint(e));
         });
 
         window.addEventListener('mousemove', (e) => {
@@ -1361,20 +1664,16 @@ class SimulationView {
                 const p = this._canvasPoint(e);
                 const dx = p.x - this.panStartScreen.x;
                 const dy = p.y - this.panStartScreen.y;
-                const sceneShiftRight = dx * SimulationView.CAMERA_DISTANCE / SimulationView.FOCAL_LENGTH;
-                const sceneShiftUp = -dy * SimulationView.CAMERA_DISTANCE / SimulationView.FOCAL_LENGTH;
+                const sceneShiftRight = dx * SimulationView.CAMERA_DISTANCE / this.focalLength;
+                const sceneShiftUp = -dy * SimulationView.CAMERA_DISTANCE / this.focalLength;
                 const sceneShift = this.camRight.scale(sceneShiftRight).add(this.camUp.scale(sceneShiftUp));
                 this.cameraCenter = this.panStartCameraCenter.subtract(sceneShift.scale(1.0 / this.pixelsPerUnit));
                 return;
             }
-            if (!this.dragging) {
-                return;
-            }
-            this.dragCurrentScreen = this._canvasPoint(e);
-            if (this.pressedOnExistingBody && this.selectedBody != null) {
-                this.selectedBody.position = this._screenToWorldOnPlane(this.dragCurrentScreen, this.dragStartWorld);
-            }
+            this._primaryPointerMove(this._canvasPoint(e));
         });
+
+        this._bindTouchEvents(canvas);
 
         window.addEventListener('keydown', (e) => {
             if (document.body.classList.contains('help-modal-open')) {
@@ -1399,23 +1698,9 @@ class SimulationView {
                     break;
                 case 'KeyC':
                     if (e.shiftKey) {
-                        // Re-targets the orbit focus on the selected body without
-                        // touching the current viewing angle, so you keep your
-                        // orientation while framing a different body (unlike
-                        // plain C, a full reset). A second Shift+C on the body
-                        // already being followed releases the follow, leaving
-                        // the camera parked at its last position.
-                        if (this.followedBody != null && this.followedBody === this.selectedBody) {
-                            this.followedBody = null;
-                        } else if (this.selectedBody != null) {
-                            this.followedBody = this.selectedBody;
-                            this.cameraCenter = this.selectedBody.position;
-                        }
+                        this.toggleFollowSelected();
                     } else {
-                        this.followedBody = null;
-                        this.cameraCenter = Vector3D.ZERO;
-                        this.cameraAzimuth = SimulationView.DEFAULT_AZIMUTH;
-                        this.cameraElevation = SimulationView.DEFAULT_ELEVATION;
+                        this.recenterCamera();
                     }
                     break;
                 default:

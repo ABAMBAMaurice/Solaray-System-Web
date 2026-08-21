@@ -30,6 +30,9 @@ html, body {
     flex-direction: row;
     width: 100vw;
     height: 100vh;
+    /* dvh accounts for mobile browser chrome (address bar) showing/hiding; the
+       vh line above is the fallback for browsers that don't support it. */
+    height: 100dvh;
 }
 
 #sim-canvas {
@@ -43,17 +46,128 @@ html, body {
     min-height: 0;
     background: var(--space-top);
     cursor: default;
+    /* Own gestures (drag/orbit/pinch-zoom, see simulationView.js) replace the browser's
+       native touch scrolling/pinch-zoom/pull-to-refresh while touching the canvas. */
+    touch-action: none;
 }
 
 .control-panel-scroll {
     flex: 0 0 300px;
     width: 300px;
     height: 100vh;
+    height: 100dvh;
     overflow-y: auto;
     overflow-x: hidden;
     background: var(--panel-bg);
     scrollbar-width: thin;
     scrollbar-color: var(--card-hover) var(--panel-bg);
+}
+
+/* ---- mobile/tablet: off-canvas control panel drawer ---- */
+
+.panel-toggle {
+    display: none;
+}
+
+.panel-backdrop {
+    display: none;
+}
+
+@media (max-width: 900px) {
+    .panel-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: fixed;
+        top: max(14px, env(safe-area-inset-top));
+        right: max(14px, env(safe-area-inset-right));
+        width: 46px;
+        height: 46px;
+        border-radius: 12px;
+        background: var(--card);
+        color: var(--text);
+        border: 1px solid var(--divider);
+        font-size: 20px;
+        line-height: 1;
+        cursor: pointer;
+        z-index: 1100;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    }
+
+    .panel-toggle:active {
+        background: var(--card-hover);
+    }
+
+    .panel-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: rgba(6, 8, 20, 0.55);
+        z-index: 1050;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+    }
+
+    .panel-backdrop.open {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    .control-panel-scroll {
+        position: fixed;
+        top: 0;
+        right: 0;
+        flex: none;
+        width: min(86vw, 340px);
+        height: 100vh;
+        height: 100dvh;
+        transform: translateX(100%);
+        transition: transform 0.24s ease;
+        z-index: 1080;
+        box-shadow: -8px 0 30px rgba(0, 0, 0, 0.45);
+        padding-right: env(safe-area-inset-right);
+    }
+
+    .control-panel-scroll.open {
+        transform: translateX(0);
+    }
+
+    .control-panel {
+        padding-top: 66px;
+    }
+}
+
+/* ---- touch devices: bigger tap targets ---- */
+
+@media (pointer: coarse) {
+    .flat-button {
+        padding: 12px 12px;
+        font-size: 13px;
+    }
+
+    .checkbox-row {
+        padding: 2px 0;
+    }
+
+    .color-input {
+        width: 40px;
+    }
+
+    .flat-range {
+        height: 26px;
+    }
+
+    .flat-range::-webkit-slider-thumb {
+        width: 20px;
+        height: 20px;
+        margin-top: -8px;
+    }
+
+    .flat-range::-moz-range-thumb {
+        width: 18px;
+        height: 18px;
+    }
 }
 
 .control-panel-scroll::-webkit-scrollbar {
@@ -404,6 +518,18 @@ html, body {
     filter: brightness(1.08);
 }
 
+/* Eclipse-themed: a dark disc with a thin bright corona ring, evoking totality. */
+.flat-button.special-button {
+    background: radial-gradient(circle at 50% 50%, #0a0a12 0%, #0a0a12 62%, #ffd479 64%, #ffb84d 68%, #0a0a12 70%);
+    color: #ffe3ab;
+    font-weight: 700;
+    border: 1px solid rgba(255, 200, 120, 0.35);
+}
+
+.flat-button.special-button:hover {
+    filter: brightness(1.12);
+}
+
 /* ---- help modal ---- */
 
 .help-overlay {
@@ -575,6 +701,25 @@ html, body {
     font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.03em;
+}
+
+@media (max-width: 480px) {
+    .help-overlay {
+        padding: 10px;
+    }
+
+    .help-header {
+        padding: 12px 14px;
+    }
+
+    .help-body {
+        padding: 14px 16px 20px 16px;
+    }
+
+    .help-body table {
+        display: block;
+        overflow-x: auto;
+    }
 }
 
 /* ---- selection card ---- */

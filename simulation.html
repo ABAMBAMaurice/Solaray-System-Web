@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Simulation newtonienne - bac a sable gravitationnel</title>
     <link rel="stylesheet" href="css/style.css">
     <link rel="icon" type="image/png" href="images/sandbox.png">
@@ -10,6 +10,8 @@
 <body>
     <div id="app">
         <canvas id="sim-canvas"></canvas>
+        <button id="panel-toggle" class="panel-toggle" type="button" aria-label="Ouvrir les reglages" aria-expanded="false">⚙</button>
+        <div id="panel-backdrop" class="panel-backdrop"></div>
         <div id="control-panel" class="control-panel-scroll"></div>
     </div>
 

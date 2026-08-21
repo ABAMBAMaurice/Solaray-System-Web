@@ -94,18 +94,22 @@ function buildControlPanel(root, sim) {
     // ---- Action ----
     root.appendChild(sectionCard('Action', [
         button('Pause / Lecture', () => sim.togglePause()),
+        button('Recentrer la camera', () => sim.recenterCamera()),
         button('Effacer tout', () => sim.clearBodies()),
         button('Reinitialiser le temps', () => sim.resetElapsedTime()),
         button('Reinitialiser le systeme', () => sim.resetSystem()),
     ]));
 
     // ---- Systemes predefinis ----
+    const eclipseButton = button('Eclipse solaire (vue depuis la Terre)', () => sim.loadSolarEclipsePreset());
+    eclipseButton.classList.add('special-button');
     root.appendChild(sectionCard('Systemes predefinis', [
         button('Binaire circulaire', () => sim.loadBinaryPreset()),
         button('Triangle de Lagrange (3 corps)', () => sim.loadThreeBodyPreset()),
         button('Systeme solaire (reel)', () => sim.loadStarSystemPreset()),
         button('Deviation de la lumiere (photon)', () => sim.loadPhotonDeflectionPreset()),
         button('Nuage gravitationnel', () => sim.loadGravityCloudPreset()),
+        eclipseButton,
     ]));
 }
 
@@ -163,6 +167,8 @@ function selectionCardBody(sim) {
     selected.appendChild(trailCheckBox);
     selected.appendChild(spacer(8));
     selected.appendChild(button('Definir direction et vitesse (glisser)', () => sim.armVelocityAssignment()));
+    selected.appendChild(button('Suivre / relacher la camera', () => sim.toggleFollowSelected()));
+    selected.appendChild(button('Supprimer ce corps', () => sim.deleteSelectedBody()));
 
     wrap.appendChild(none);
     wrap.appendChild(selected);
