@@ -44,7 +44,20 @@ class Body {
         return this.velocity.magnitude();
     }
 
+    /**
+     * Relativistic kinetic energy (gamma-1)*m*c^2, which reduces to the familiar
+     * 0.5*m*v^2 at everyday (v << c) speeds but correctly diverges as v approaches c
+     * instead of just growing quadratically forever — consistent with the relativistic
+     * dynamics NewtonianSimulation.step() now uses. A massless body (e.g. a photon)
+     * always has mass 0 here too, same as before relativity was added — this sim has no
+     * separate notion of photon energy (E = p*c) to fall back on.
+     */
     kineticEnergy() {
-        return 0.5 * this.mass * this.velocity.magnitudeSquared();
+        if (this.mass <= 0) {
+            return 0;
+        }
+        const c = Units.SPEED_OF_LIGHT_KM_S;
+        const gamma = 1 / Math.sqrt(1 - this.velocity.magnitudeSquared() / (c * c));
+        return (gamma - 1) * this.mass * c * c;
     }
 }

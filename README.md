@@ -1,10 +1,12 @@
 # Simulation newtonienne - bac a sable gravitationnel (version Web)
 
 Portage web (HTML/CSS/JavaScript, sans dependance ni etape de build) de
-l'application Java "Solar System" : meme moteur physique (Verlet symplectique,
-N corps), meme camera 3D orbitale dessinee a la main, memes textures
-procedurales Terre/Lune, memes 5 systemes predefinis, et le meme panneau de
-controle.
+l'application Java "Solar System" : meme moteur physique de base (integrateur
+symplectique, N corps), meme camera 3D orbitale dessinee a la main, memes
+5 systemes predefinis, et le meme panneau de controle -- avec depuis quelques
+ajouts qui vont au-dela du portage original : textures photo reelles,
+inclinaisons d'axe reelles, ombres/eclipses par recouvrement de disques, et
+une dynamique relativiste restreinte (vitesse plafonnee a c).
 
 ## Lancer en local
 

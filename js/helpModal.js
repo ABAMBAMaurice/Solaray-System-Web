@@ -31,6 +31,12 @@ chaque pas de temps : rien n'est scripte, tout resulte du calcul des forces.</p>
 <p>L'unite de longueur du monde est le kilometre, le temps simule est en secondes. Les masses
 sont saisies en kilogrammes dans l'interface mais converties en interne dans l'unite propre au
 moteur physique.</p>
+<p>La dynamique est relativiste (relativite restreinte) : la quantite de mouvement suit
+p = &gamma;mv au lieu de p = mv, ce qui plafonne physiquement la vitesse de tout corps a
+celle de la lumiere (~299 792 km/s) -- plus un corps masse s'en approche, plus il devient
+difficile de l'accelerer davantage. Un photon (masse nulle) se deplace toujours exactement
+a c ; la gravite peut courber sa trajectoire mais jamais changer sa vitesse. La gravite
+elle-meme reste la loi de Newton classique (pas de relativite generale -- voir Limites).</p>
 
 <h4 id="s-camera">Navigation de la camera</h4>
 <ul>
@@ -240,9 +246,10 @@ arme son insertion, avec la meme logique clic/glisse que les autres corps predef
 
 <h4 id="s-limits">Limites et remarques</h4>
 <ul>
-  <li>Aucune relativite : rien ne plafonne artificiellement une vitesse ou une acceleration, et
-  un photon peut legerement changer de vitesse pres d'une masse (contrairement a un vrai
-  photon), puisque le moteur applique la meme gravitation newtonienne a tous les corps.</li>
+  <li>Relativite restreinte, pas generale : la vitesse de tout corps reste physiquement
+  plafonnee a c (voir plus haut), mais la gravite elle-meme reste la loi de Newton
+  classique -- pas de courbure de l'espace-temps, donc pas d'effets comme la precession
+  du perihelie de Mercure.</li>
   <li>L'adoucissement gravitationnel evite les forces infinies lors des rencontres tres
   rapprochees, mais reste une approximation : desactive (0), des collisions violentes peuvent
   produire des vitesses tres elevees.</li>
